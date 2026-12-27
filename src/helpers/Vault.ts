@@ -4,33 +4,26 @@ class Vault {
 	public static DEFAULT_TAB_SIZE = 4;
 
 	public static getBasePath(app: App): string {
-		let basePath;
 		if (app.vault.adapter instanceof FileSystemAdapter) {
-			basePath = app.vault.adapter.getBasePath();
-		} else {
-			throw new Error("Cannot determine base path.");
+			return app.vault.adapter.getBasePath();
 		}
-		return `${basePath}`;
-	}
-
-	public static getConfigPath(app: App): string {
-		return `${this.getBasePath(app)}/${app.vault.configDir}`;
+		throw new Error("Cannot determine base path.");
 	}
 
 	public static getPluginPath(app: App): string {
-		return `${this.getConfigPath(app)}/plugins/github-copilot`;
+		return `${this.getBasePath(app)}/${app.vault.configDir}/plugins/github-copilot`;
 	}
 
-	public static getCopilotPath(app: App, version: string): string {
-		return `${this.getPluginPath(app)}/copilot-${version}`;
-	}
-
-	public static getAgentPath(app: App, version: string): string {
-		return `${this.getCopilotPath(app, version)}/language-server.js`;
-	}
-
+	/** Whether a file is one of the excluded paths or inside one of them. */
 	public static isFileExcluded(filePath: string, exclude: string[]): boolean {
-		return exclude.some((path) => filePath.includes(path));
+		return exclude.some((entry) => {
+			const path = entry.replace(/\/+$/, "");
+			return (
+				path === "" ||
+				filePath === path ||
+				filePath.startsWith(`${path}/`)
+			);
+		});
 	}
 
 	public static getTabSize(app: App): number {

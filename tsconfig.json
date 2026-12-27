@@ -1,30 +1,18 @@
 {
-  "compilerOptions": {
-    "baseUrl": ".",
-    "inlineSourceMap": true,
-    "inlineSources": true,
-    "module": "ESNext",
-    "target": "ES6",
-    "allowJs": true,
-    "noImplicitAny": true,
-    "moduleResolution": "node",
-    "importHelpers": true,
-    "isolatedModules": true,
-	  "strictNullChecks": true,
-    "allowSyntheticDefaultImports": true,
-    "lib": [
-      "DOM",
-      "ES5",
-      "ES6",
-      "ES7"
-    ],
-    "jsx": "react-jsx"
-  },
-  "include": [
-    "**/*.ts"
-, "src/settings/CopilotPluginSettingTab.tsx"  ],
-  "exclude": [
-    "node_modules",
-    "copilot/**/*",
-  ]
+	"compilerOptions": {
+		"baseUrl": ".",
+		"module": "ESNext",
+		"target": "ES2022",
+		"moduleResolution": "bundler",
+		"isolatedModules": true,
+		"noImplicitAny": true,
+		"strictNullChecks": true,
+		"skipLibCheck": true,
+		"allowSyntheticDefaultImports": true,
+		"lib": ["DOM", "DOM.Iterable", "ES2022"],
+		"types": ["node"],
+		"jsx": "react-jsx",
+		"noEmit": true
+	},
+	"include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]
 }

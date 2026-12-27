@@ -1,78 +1,56 @@
 import { Modal, Notice, Setting } from "obsidian";
-import CopilotPlugin from "../main";
+import type CopilotPlugin from "../main";
+import type { SignInResult } from "../copilot/CopilotAgent";
+import { t } from "../i18n";
 
 class AuthModal extends Modal {
-	private plugin: CopilotPlugin;
-	private userCode: string;
-	private verificationUrl: string;
-
 	constructor(
-		plugin: CopilotPlugin,
-		userCode: string,
-		verificationUrl: string,
+		private plugin: CopilotPlugin,
+		private signIn: SignInResult,
 	) {
 		super(plugin.app);
-		this.plugin = plugin;
-		this.userCode = userCode;
-		this.verificationUrl = verificationUrl;
 	}
 
 	onOpen() {
-		const { contentEl } = this;
-		contentEl.createEl("h2", { text: "Sign in to GitHub Copilot" });
-		const box = contentEl.createEl("div", {
-			text: `To sign in, visit `,
-			cls: "copilot-modal-auth-box",
-		});
-		box.createEl("a", {
-			text: this.verificationUrl,
-			attr: { href: this.verificationUrl },
-		});
-		box.createEl("span", {
-			text: ` and enter the following code: `,
-		});
-		box.createEl("strong", {
-			text: this.userCode,
+		const { contentEl, signIn } = this;
+		const code = signIn.userCode ?? "";
+		this.setTitle(t("auth.title"));
+		contentEl.createEl("p", { text: t("auth.instructions") });
+		contentEl.createEl("p", { text: code, cls: "copilot-modal-auth-code" });
+		const status = contentEl.createEl("p", {
+			cls: "copilot-modal-auth-status",
 		});
 
-		new Setting(contentEl)
-			.addButton((btn) =>
-				btn.setButtonText("Copy code to clipboard").onClick(() => {
-					navigator.clipboard.writeText(this.userCode);
+		new Setting(contentEl).addButton((button) =>
+			button
+				.setButtonText(t("auth.copyAndOpen"))
+				.setCta()
+				.onClick(async () => {
+					await navigator.clipboard.writeText(code);
+					button.setDisabled(true);
+					status.setText(t("auth.waiting"));
+					try {
+						if (
+							await this.plugin.copilotAgent.finishSignIn(signIn)
+						) {
+							new Notice(t("auth.success"));
+							this.close();
+							return;
+						}
+						status.setText(
+							this.plugin.copilotAgent.stateMessage ||
+								t("auth.failed"),
+						);
+					} catch (error) {
+						status.setText(`${t("auth.failed")} ${error.message}`);
+					}
+					button.setDisabled(false);
 				}),
-			)
-			.addButton((btn) =>
-				btn
-					.setButtonText(
-						"Once you've signed in, click here to continue",
-					)
-					.setCta()
-					.onClick(async () => {
-						new Notice("Signing in...");
-						this.plugin.copilotAgent
-							.getClient()
-							.confirmSignIn(this.userCode)
-							.then((res) => {
-								if (res.status === "OK") {
-									new Notice("Signed in successfully!");
-									this.plugin.copilotAgent
-										.getClient()
-										.setEditorInfo();
-								} else {
-									new Notice(
-										"Failed to sign in: " +
-											res?.error?.message,
-									);
-								}
-								this.close();
-							});
-					}),
-			);
+		);
 	}
 
 	onClose() {
-		const { contentEl } = this;
-		contentEl.empty();
+		this.contentEl.empty();
 	}
 }
 

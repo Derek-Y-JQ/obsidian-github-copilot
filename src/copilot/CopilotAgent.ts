@@ -1,170 +1,332 @@
 import { ChildProcessWithoutNullStreams, spawn } from "child_process";
-import * as path from "path";
+import { existsSync } from "fs";
+import { join } from "path";
+import { pathToFileURL } from "url";
 import { Notice } from "obsidian";
-import { EditorView } from "@codemirror/view";
 
-import CopilotPlugin from "../main";
-import { SettingsObserver } from "../settings/CopilotPluginSettingTab";
+import type CopilotPlugin from "../main";
 import AuthModal from "../modal/AuthModal";
-import Vault from "../helpers/Vault";
 import Logger from "../helpers/Logger";
-import Json from "../helpers/Json";
-import Client, { CopilotResponse } from "./Client";
-import File from "../helpers/File";
-import { GetCompletionsParams } from "@pierrad/ts-lsp-client";
-import { InlineSuggestionEffect } from "../extensions/InlineSuggestionState";
+import Vault from "../helpers/Vault";
+import { systemProxy } from "../helpers/proxy";
+import { t } from "../i18n";
+import Documents from "./Documents";
+import JsonRpc from "./JsonRpc";
+import { installWithNotice } from "../runtime/download";
+import { LANGUAGE_SERVER } from "../runtime/packages";
 
-class CopilotAgent implements SettingsObserver {
-	private plugin: CopilotPlugin;
-	private client: Client;
-	private agent: ChildProcessWithoutNullStreams;
-	private agentPath: string;
+export interface CompletionItem {
+	insertText: string;
+	range?: {
+		start: { line: number; character: number };
+		end: { line: number; character: number };
+	};
+	command?: { command: string; arguments?: unknown[] };
+}
 
-	constructor(plugin: CopilotPlugin) {
-		this.plugin = plugin;
-		this.agentPath = path.join(
-			Vault.getAgentPath(this.plugin.app, this.plugin.version),
-		);
-		this.plugin.settingsTab.registerObserver(this);
+export interface SignInResult {
+	status?: string;
+	user?: string;
+	userCode?: string;
+	verificationUri?: string;
+	command?: { command: string; arguments?: unknown[] };
+}
+
+export type AgentState =
+	| "stopped"
+	| "starting"
+	| "ready"
+	| "signedOut"
+	| "error";
+
+interface Connection {
+	process: ChildProcessWithoutNullStreams;
+	rpc: JsonRpc;
+	documents: Documents;
+}
+
+const EDITOR = { name: "Obsidian", version: "1.0.0" };
+
+class CopilotAgent {
+	state: AgentState = "stopped";
+	stateMessage = "";
+	private connection: Connection | null = null;
+	private queue: Promise<void> = Promise.resolve();
+	private activeConfig = "";
+	private log = Logger.getInstance();
+
+	constructor(private plugin: CopilotPlugin) {}
+
+	/** Start, stop or restart the server so that it matches the settings. */
+	refresh(force = false): Promise<void> {
+		const run = async () => {
+			const settings = this.plugin.settings;
+			const config = settings.enabled
+				? JSON.stringify([
+						settings.proxy,
+						settings.extraCACerts,
+						settings.githubEnterpriseHostname,
+						settings.serverPath,
+					])
+				: "";
+			if (!force && config === this.activeConfig) return;
+			this.kill();
+			this.activeConfig = config;
+			if (!config) return this.setState("stopped");
+			try {
+				await this.start();
+			} catch (error) {
+				this.kill();
+				// Let the next refresh try again.
+				this.activeConfig = "";
+				const message =
+					error instanceof Error ? error.message : String(error);
+				this.setState("error", message);
+				new Notice(t("agent.startFailed", { message }), 10000);
+			}
+		};
+		this.queue = this.queue.then(run, run);
+		return this.queue;
 	}
 
-	public getAgent(): ChildProcessWithoutNullStreams {
-		return this.agent;
+	stop(): void {
+		this.activeConfig = "";
+		this.kill();
 	}
 
-	public getClient(): Client {
-		if (!this.client) {
-			new Notice("Copilot is not ready yet! Please check your settings.");
-		}
-		return this.client;
+	get ready(): boolean {
+		return this.state === "ready" && this.connection !== null;
 	}
 
-	public async setup(): Promise<void> {
-		this.startAgent();
-		this.setupListeners();
-		await this.configureClient();
-		await this.trySignIn();
-		new Notice("Copilot is ready!");
-		return Promise.resolve();
+	focus(path: string, text: string): void {
+		this.connection?.documents.focus(this.absolutePath(path), text);
 	}
 
-	public startAgent(): void {
+	close(path: string): void {
+		this.connection?.documents.close(this.absolutePath(path));
+	}
+
+	async complete(
+		path: string,
+		text: string,
+		position: { line: number; character: number },
+		manual: boolean,
+		signal: AbortSignal,
+	): Promise<CompletionItem[]> {
+		if (!this.connection) return [];
+		const { rpc, documents } = this.connection;
+		const tabSize = Vault.getTabSize(this.plugin.app);
+		this.plugin.statusBar?.setBusy(true);
 		try {
-			this.agent = spawn(
-				File.wrapFilePath(this.plugin.settings.nodePath),
-				[File.wrapFilePath(this.agentPath), "--stdio"],
+			const result = await rpc.request<{ items?: CompletionItem[] }>(
+				"textDocument/inlineCompletion",
 				{
-					shell: true,
-					stdio: "pipe",
-					...(this.plugin.settings.proxy && {
-						env: {
-							...(this.plugin.settings.proxy.startsWith("http://")
-								? { HTTP_PROXY: this.plugin.settings.proxy }
-								: {}),
-							...(this.plugin.settings.proxy.startsWith(
-								"https://",
-							)
-								? { HTTPS_PROXY: this.plugin.settings.proxy }
-								: {}),
-							...(this.plugin.settings.extraCACerts &&
-							this.plugin.settings.extraCACerts.trim() !== ""
-								? {
-										NODE_EXTRA_CA_CERTS:
-											this.plugin.settings.extraCACerts.trim(),
-									}
-								: {}),
-						},
-					}),
+					textDocument: documents.sync(this.absolutePath(path), text),
+					position,
+					context: { triggerKind: manual ? 1 : 2 },
+					formattingOptions: { tabSize, insertSpaces: true },
 				},
+				signal,
 			);
-		} catch (error) {
-			new Notice("Error starting agent: " + error);
+			return result?.items ?? [];
+		} finally {
+			this.plugin.statusBar?.setBusy(false);
 		}
 	}
 
-	// Force sign in at startup for issue : https://github.com/Pierrad/obsidian-github-copilot/issues/36
-	public async trySignIn(): Promise<void> {
-		return await this.client.initiateSignIn().then((res) => {
-			Logger.getInstance().log(
-				"Try to sign in at copilot startup : " + JSON.stringify(res),
-			);
-			return res;
+	didShow(item: CompletionItem): void {
+		this.connection?.rpc.notify("textDocument/didShowCompletion", { item });
+	}
+
+	didAccept(item: CompletionItem): void {
+		if (!item.command) return;
+		this.connection?.rpc
+			.request("workspace/executeCommand", item.command)
+			.catch((error) => this.log.log(`Accept not recorded: ${error}`));
+	}
+
+	didPartiallyAccept(item: CompletionItem, acceptedLength: number): void {
+		this.connection?.rpc.notify(
+			"textDocument/didPartiallyAcceptCompletion",
+			{
+				item,
+				acceptedLength,
+			},
+		);
+	}
+
+	async signIn(): Promise<void> {
+		if (!this.connection) {
+			new Notice(t("agent.notRunning"));
+			return;
+		}
+		try {
+			const result =
+				await this.connection.rpc.request<SignInResult>("signIn");
+			if (result.userCode) {
+				new AuthModal(this.plugin, result).open();
+			} else {
+				await this.checkStatus();
+				new Notice(t("agent.alreadySignedIn"));
+			}
+		} catch (error) {
+			new Notice(t("agent.signInFailed", { message: error.message }));
+		}
+	}
+
+	/** Open the browser and wait until the user has entered the code. */
+	async finishSignIn(result: SignInResult): Promise<boolean> {
+		if (!this.connection || !result.command) return false;
+		await this.connection.rpc.request(
+			"workspace/executeCommand",
+			result.command,
+		);
+		return this.checkStatus();
+	}
+
+	async signOut(): Promise<void> {
+		if (!this.connection) {
+			new Notice(t("agent.notRunning"));
+			return;
+		}
+		await this.connection.rpc.request("signOut");
+		this.setState("signedOut");
+		new Notice(t("agent.signedOut"));
+	}
+
+	private absolutePath(path: string): string {
+		return join(Vault.getBasePath(this.plugin.app), path);
+	}
+
+	private setState(state: AgentState, message = ""): void {
+		this.state = state;
+		this.stateMessage = message;
+		this.plugin.statusBar?.update();
+	}
+
+	private kill(): void {
+		const connection = this.connection;
+		this.connection = null;
+		connection?.rpc.close();
+		connection?.process.kill();
+	}
+
+	private async serverPath(): Promise<string> {
+		const custom = this.plugin.settings.serverPath.trim();
+		if (custom) {
+			if (!existsSync(custom)) {
+				throw new Error(t("agent.serverMissing", { path: custom }));
+			}
+			return custom;
+		}
+		return installWithNotice(LANGUAGE_SERVER, t("agent.downloading"));
+	}
+
+	private async start(): Promise<void> {
+		this.setState("starting");
+		const { settings, app } = this.plugin;
+		const executable = await this.serverPath();
+		const certificates = settings.extraCACerts?.trim();
+		const child = spawn(executable, ["--stdio"], {
+			env: {
+				...process.env,
+				...(certificates ? { NODE_EXTRA_CA_CERTS: certificates } : {}),
+			},
 		});
-	}
+		const rpc = new JsonRpc(child.stdout, child.stdin, (message) =>
+			this.log.error(message),
+		);
+		const connection = {
+			process: child,
+			rpc,
+			documents: new Documents(rpc),
+		};
+		this.connection = connection;
 
-	public async configureClient() {
-		this.client = new Client(this.plugin);
-		await this.client.setup();
-	}
+		child.stderr.on("data", (data) => this.log.log(`server: ${data}`));
+		child.on("error", (error) => rpc.close(error));
+		child.on("exit", (code) => {
+			rpc.close(new Error(`Language server exited (${code})`));
+			if (this.connection !== connection) return;
+			this.connection = null;
+			this.activeConfig = "";
+			this.setState("error", t("agent.exited"));
+			new Notice(t("agent.exited"));
+		});
 
-	public stopAgent(): Promise<void> {
-		if (this.agent) this.agent.kill();
-		if (this.client) this.client.dispose();
-		return Promise.resolve();
-	}
-
-	public setupListeners(): void {
-		this.agent.stdout.on("data", (data) => {
-			Logger.getInstance().log(`stdout: ${data}`);
-			if (data.toString().includes("NotSignedIn")) {
-				const jsonObjects = Json.splitJsonObjects(data.toString());
-				for (const jsonObjectString of jsonObjects) {
-					const json = Json.extractJsonObject(
-						jsonObjectString,
-					) as CopilotResponse;
-					if (json?.result?.status === "NotSignedIn") {
-						this.client.initiateSignIn().then((res) => {
-							new AuthModal(
-								this.plugin,
-								res.userCode,
-								res.verificationUri,
-							).open();
-						});
-					}
-				}
-			} else if (data.toString().includes("DocumentVersionMismatch")) {
-				Logger.getInstance().log("DocumentVersionMismatch");
+		rpc.on("window/showDocument", ({ uri }) => {
+			window.open(uri);
+			return { success: true };
+		});
+		rpc.on("window/showMessageRequest", ({ message }) => {
+			new Notice(message);
+			return null;
+		});
+		rpc.on("window/logMessage", ({ message }) => this.log.log(message));
+		rpc.on("workspace/configuration", ({ items }) => items.map(() => null));
+		rpc.on("didChangeStatus", ({ kind, message }) => {
+			this.log.log(`status: ${kind} ${message}`);
+			if (this.state === "ready") {
+				this.stateMessage = kind === "Normal" ? "" : message;
+				this.plugin.statusBar?.update();
 			}
 		});
 
-		this.agent.stderr.on("data", (data) => {
-			Logger.getInstance().error(`stderr: ${data}`);
+		const base = Vault.getBasePath(app);
+		await rpc.request("initialize", {
+			processId: process.pid,
+			capabilities: {
+				workspace: { workspaceFolders: true },
+				window: { showDocument: { support: true } },
+			},
+			workspaceFolders: [
+				{ name: app.vault.getName(), uri: pathToFileURL(base).href },
+			],
+			initializationOptions: {
+				editorInfo: EDITOR,
+				editorPluginInfo: {
+					name: "obsidian-github-copilot",
+					version: this.plugin.manifest.version,
+				},
+			},
+		});
+		rpc.notify("initialized");
+
+		const hostname = settings.githubEnterpriseHostname;
+		const proxy =
+			settings.proxy.trim() ||
+			(await systemProxy("https://api.githubcopilot.com"));
+		rpc.notify("workspace/didChangeConfiguration", {
+			settings: {
+				telemetry: { telemetryLevel: "off" },
+				...(proxy ? { http: { proxy } } : {}),
+				...(hostname
+					? { "github-enterprise": { uri: `https://${hostname}` } }
+					: {}),
+			},
 		});
 
-		this.agent.on("exit", (code) => {
-			Logger.getInstance().log(`child process exited with code ${code}`);
-			new Notice("Copilot has stopped.");
-		});
-	}
-
-	public async triggerCompletions(
-		view: EditorView,
-		params: GetCompletionsParams,
-	): Promise<void> {
-		this.plugin.statusBar?.updateElement(true);
-		const res = await this.client.completion(params);
-		this.plugin.statusBar?.updateElement();
-
-		if (res && res.items && res.items.length > 0) {
-			const completions = res.items.map((c) => ({
-				insertText: c.insertText,
-				range: c.range,
-			}));
-			view.dispatch({
-				effects: [
-					InlineSuggestionEffect.of({
-						suggestions: completions,
-						index: 0,
-					}),
-				],
-			});
+		if (await this.checkStatus()) {
+			const file = app.workspace.getActiveFile();
+			if (file && this.plugin.canComplete(file)) {
+				this.focus(file.path, await app.vault.cachedRead(file));
+			}
+		} else {
+			await this.signIn();
 		}
 	}
 
-	async onSettingsUpdate(): Promise<void> {
-		if (await this.plugin.settingsTab.isCopilotEnabledWithPathCheck())
-			return this.setup();
-		return this.stopAgent();
+	private async checkStatus(): Promise<boolean> {
+		if (!this.connection) return false;
+		const { status } = await this.connection.rpc.request<{
+			status: string;
+		}>("checkStatus", { localChecksOnly: false });
+		const signedIn = status === "OK" || status === "MaybeOK";
+		this.setState(
+			signedIn ? "ready" : "signedOut",
+			status === "NotAuthorized" ? t("agent.notAuthorized") : "",
+		);
+		return signedIn;
 	}
 }
 

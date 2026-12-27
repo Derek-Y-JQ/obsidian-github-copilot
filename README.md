@@ -1,118 +1,45 @@
-# Obsidian GitHub Copilot Plugin
+# Obsidian GitHub Copilot（自用维护版）
 
-![Obsidian plugin](https://img.shields.io/endpoint?url=https://scambier.xyz/obsidian-endpoints/github-copilot.json)
-![GitHub release (latest by date including pre-releases)](https://img.shields.io/github/v/release/pierrad/obsidian-github-copilot)
+在 Obsidian 里使用 GitHub Copilot 的行内补全和聊天。本仓库 fork 自
+[Pierrad/obsidian-github-copilot](https://github.com/Pierrad/obsidian-github-copilot)，
+2.0.0 起重写了补全、设置和聊天。
 
-Use **GitHub Copilot** in the Obsidian editor. This plugin is a bridge between the Obsidian editor and the GitHub Copilot service.
+## 要求
 
-- 🤖 Get inline suggestion as you type using GitHub Copilot service
-- 💬 Use the GitHub Copilot Chat service to ask questions about your notes
+- 桌面版 Obsidian 1.13 或更高版本（针对 1.16 开发）
+- 有 Copilot 权限的 GitHub 账号
+- Windows、macOS 或 Linux，x64 或 arm64；不需要安装 Node.js
 
-## 🗒️ Requirements
+## 安装
 
-- A GitHub Copilot subscription (https://copilot.github.com/)
-- Network connection to send and receive data from the GitHub Copilot service
+1. 备份并清空笔记库中的 `.obsidian/plugins/github-copilot/`，保留 `data.json` 和 `conversations.json` 可以沿用设置和聊天记录。
+2. 把 `main.js`、`manifest.json`、`styles.css` 放进该文件夹。文件夹名必须是 `github-copilot`。
+3. 重启 Obsidian，在“第三方插件”中启用。
 
-## ⚙️ Installation
+首次使用会从 npm 下载两个官方组件，校验后放在用户文件夹中（不在笔记库内）：
 
-1. Install the plugin via the Obsidian community plugins browser.
-2. Activate the plugin in the settings. Make sure to configure any necessary options.
+| 组件 | 用途 | 位置 |
+| --- | --- | --- |
+| `@github/copilot-language-server` | 行内补全 | Windows：`%LOCALAPPDATA%\obsidian-github-copilot` |
+| `@microsoft/copilot-sdk` 运行时 | 聊天 | macOS：`~/Library/Application Support/obsidian-github-copilot`；Linux：`~/.local/share/obsidian-github-copilot` |
 
-## 🤖 GitHub Copilot Inline
+两个组件的登录相互独立，所以补全和聊天各需登录一次。
 
-![https://github.com/Pierrad/obsidian-github-copilot/tree/master/.github/assets/example.gif](https://github.com/Pierrad/obsidian-github-copilot/blob/master/.github/assets/example.gif)
+## 使用
 
-### Requirements
+- **补全**：停止输入片刻后出现建议。`Tab` 接受，`Esc` 取消，`Ctrl/Cmd+Shift+.` 接受下一个词（中文按词切分）。按键可在设置中修改。
+- **聊天**：在右侧边栏打开。输入 `[[` 引用笔记，或用按钮引用当前笔记、选中内容。回答可以插入光标处或存为新笔记，消息可以重新生成或编辑后重发。
+- 聊天中的模型没有任何工具，不能读取或修改笔记库，只能看到你发送和引用的内容。
+- 回答中的图片显示为链接，DataviewJS 等会被其他插件执行的代码块只显示为文本。
 
-- Node.js 22 or later
+## 开发
 
-### Installation
-
-1. Once installed, go to the plugin settings and enter the path to the Node +22 binary. You can find it by running `which node` in your terminal.
-2. Either
-   1. A modal will appear asking you to sign in to Copilot. Follow the instructions to sign in.
-   2. Or, you will receive a notice saying that Copilot is ready to use. (This will happen if you have already signed in to Copilot in the past in IDEs)
-
-> [!NOTE]  
-> If you install the plugin by cloning it or downloading the release files from GitHub, you will need to name the plugin folder `github-copilot` for the plugin to work.
-
-
-### Usage
-
-1. Open a note in Obsidian. 
-2. Write something in the editor.
-3. After a small pause, Copilot will suggest completions for your text.
-4. Press `Tab` to accept a suggestion or `Esc` to dismiss it.
-
-### Features
-
-- [x] Use GitHub Copilot in the Obsidian editor
-- [x] Configure the suggestion generation delay
-- [x] Configure your bindings to accept, dismiss, trigger or partially accept suggestions
-- [x] Configure if you want to see automatic suggestions or only trigger them manually
-- [x] Configure if you want to see suggestion only in code blocks or in the whole note 
-- [x] Exclude folders and files from the suggestion generation 
-
-### Known issues
-
-- If you installed Obsidian with Flatpak, you might need to use NVM to handle Node.js versions as the default binary path is not accessible in the Flatpak sandbox. See [this issue](https://github.com/Pierrad/obsidian-github-copilot/issues/6) for more information.
-- "Tab" completion can be buggy in some cases (e.g. in bullet points in LateX Math mode for example). It depends on plugin priority over the keybindings. See [this issue](https://github.com/Pierrad/obsidian-github-copilot/issues/38) for more information. 
-
-
-## 💬 GitHub Copilot Chat
-
-https://github.com/user-attachments/assets/89089920-45de-47c3-80b1-f2d58d1ba55e
-
-### Installation
-
-- Once installed, you can find the GitHub Copilot Chat in the right sidebar of Obsidian.
-- It should ask you to sign in to GitHub Copilot. Follow the instructions to sign in.
-
-### Usage
-
-- Open the GitHub Copilot Chat in the right sidebar.
-- Choose a model to use (e.g. `gpt-4` or `claude 3.7`).
-- Ask a question and like a note like you would do in the obsidian editor (e.g. `Can you summarize this note [[my note]]?`).
-
-### Features
-
-- [x] Use GitHub Copilot Chat in the Obsidian editor
-- [x] Choose the model to use between all models available in the GitHub Copilot Chat service
-- [x] Implement a chat history
-- [x] Link notes with [[double bracket syntax]] in the chat
-- [x] Configure a custom prompt as a system message in the settings
-- [x] Let the user choose the default behavior of the enter key (send message or add a new line)
-- [x] **Mermaid diagram support** - Render Mermaid diagrams in chat responses
-- [ ] Stream the response from the API
-  - Waiting for requestUrl to implement Streaming : https://forum.obsidian.md/t/support-streaming-the-request-and-requesturl-response-body/87381
-
-### Mermaid Diagrams
-
-The chat supports rendering Mermaid diagrams when GitHub Copilot responds with Mermaid code blocks. Simply ask Copilot to create a diagram and it will render visually in the chat.
-
-**Example usage:**
-```
-You: Can you create a flowchart showing the software development lifecycle?
-
-Copilot: Here's a flowchart of the software development lifecycle:
-
-```mermaid
-flowchart TD
-    A[Requirements Analysis] --> B[Design]
-    B --> C[Implementation]
-    C --> D[Testing]
-    D --> E[Deployment]
-    E --> F[Maintenance]
-    F --> A
+```bash
+npm ci
+npm run dev        # 监听并构建 main.js
+npm test
+npm run lint
+npm run build      # 类型检查并生成压缩后的 main.js
 ```
 
-**Supported diagram types:**
-- Flowcharts
-- Sequence diagrams
-- Class diagrams
-- State diagrams
-- Gantt charts
-- Pie charts
-- And more...
-
-The diagrams automatically adapt to your Obsidian theme (light/dark mode) and are fully integrated into the chat interface.
+升级组件时修改 `src/runtime/packages.ts` 中的版本号和校验值，聊天组件的版本要与 `package.json` 中的 SDK 一致。

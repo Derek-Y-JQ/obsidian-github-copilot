@@ -3,74 +3,50 @@ import {
 	copilotIcon,
 	copilotLoadingIcon,
 } from "../assets/copilot";
-import CopilotPlugin from "../main";
-import { SettingsObserver } from "../settings/CopilotPluginSettingTab";
+import { t } from "../i18n";
+import type CopilotPlugin from "../main";
 
-class StatusBar implements SettingsObserver {
-	private plugin: CopilotPlugin;
-	private statusBarEl: HTMLElement;
-	private container: Element;
-	private copilotSvg: SVGSVGElement;
+class StatusBar {
+	private el: HTMLElement;
+	private busy = 0;
 
-	constructor(plugin: CopilotPlugin) {
-		this.plugin = plugin;
-		this.statusBarEl = plugin.addStatusBarItem();
-		this.plugin.settingsTab.registerObserver(this);
-
-		this.setupElement();
+	constructor(private plugin: CopilotPlugin) {
+		this.el = plugin.addStatusBarItem();
+		this.el.addClasses(["mod-clickable", "copilot-status-bar-item"]);
+		this.el.setAttribute("data-tooltip-position", "top");
+		plugin.registerDomEvent(this.el, "click", () => {
+			const { state } = plugin.copilotAgent;
+			if (state === "signedOut") void plugin.copilotAgent.signIn();
+			else if (state === "error") void plugin.copilotAgent.refresh(true);
+			else void plugin.toggleCompletions();
+		});
+		this.update();
 	}
 
-	setupElement() {
-		this.container = this.statusBarEl.createEl("div", {
-			cls: "copilot-status-bar-item",
-		});
-
-		this.updateElement();
-		this.statusBarEl.classList.add("mod-clickable");
-		this.statusBarEl.setAttribute("data-tooltip-position", "top");
-		this.statusBarEl.addEventListener("click", async () => {
-			this.plugin.settings.enabled =
-				!this.plugin.settingsTab.isCopilotEnabled();
-			this.updateElement();
-			await this.plugin.settingsTab.saveSettings(true, false);
-		});
+	setBusy(busy: boolean): void {
+		this.busy += busy ? 1 : -1;
+		this.update();
 	}
 
-	updateElement(loading?: boolean) {
-		while (this.container.firstChild) {
-			this.container.removeChild(this.container.firstChild);
-		}
-
-		if (loading) {
-			this.copilotSvg = this.createSvgFromString(copilotLoadingIcon);
-			this.copilotSvg.classList.add("copilot-status-bar-loading-item");
-		} else {
-			this.copilotSvg = this.createSvgFromString(
-				this.plugin.settingsTab.isCopilotEnabled()
-					? copilotIcon
-					: copilotDisabledIcon,
-			);
-		}
-		this.container.appendChild(this.copilotSvg);
-
-		this.statusBarEl.setAttribute(
-			"aria-label",
-			this.plugin.settingsTab.isCopilotEnabled()
-				? "Disable Copilot"
-				: "Enable Copilot",
+	update(): void {
+		const agent = this.plugin.copilotAgent;
+		const loading = this.busy > 0 || agent.state === "starting";
+		const icon = loading
+			? copilotLoadingIcon
+			: agent.state === "ready"
+				? copilotIcon
+				: copilotDisabledIcon;
+		const svg = new DOMParser().parseFromString(icon, "image/svg+xml");
+		svg.documentElement.classList.toggle(
+			"copilot-status-bar-loading-item",
+			loading,
 		);
-	}
-
-	createSvgFromString(svgString: string): SVGSVGElement {
-		const parser = new DOMParser();
-		const svgDoc = parser.parseFromString(svgString, "image/svg+xml");
-		const svg = svgDoc.documentElement;
-		return svg as unknown as SVGSVGElement;
-	}
-
-	onSettingsUpdate(): Promise<void> {
-		this.updateElement();
-		return Promise.resolve();
+		this.el.replaceChildren(svg.documentElement);
+		const label = t(`status.${agent.state}`);
+		this.el.setAttribute(
+			"aria-label",
+			agent.stateMessage ? `${label}\n${agent.stateMessage}` : label,
+		);
 	}
 }
 
