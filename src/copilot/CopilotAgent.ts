@@ -219,7 +219,11 @@ class CopilotAgent {
 			}
 			return custom;
 		}
-		return installWithNotice(LANGUAGE_SERVER, t("agent.downloading"));
+		return installWithNotice(
+			LANGUAGE_SERVER,
+			t("agent.downloading"),
+			(status) => this.setState("starting", status?.text),
+		);
 	}
 
 	private async start(): Promise<void> {

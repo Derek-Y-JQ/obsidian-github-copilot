@@ -6,8 +6,7 @@ export const en = {
 	"agent.signedOut": "Signed out of GitHub Copilot.",
 	"agent.notAuthorized": "This GitHub account has no access to Copilot.",
 	"agent.serverMissing": "Language server not found: {path}",
-	"agent.downloading":
-		"Downloading the Copilot language server (about 140 MB). This happens once per version.",
+	"agent.downloading": "Downloading the Copilot completion component",
 	"agent.exited":
 		"The Copilot language server stopped. Click the status bar icon to restart it.",
 
@@ -99,8 +98,7 @@ export const en = {
 	"chatHotkey.focusModelSelector": "Choose model",
 
 	"chat.notRunning": "The chat is not running. Open it first.",
-	"chat.downloading":
-		"Downloading the Copilot chat component (about 110 MB). This happens once per version.",
+	"chat.downloading": "Downloading the Copilot chat component",
 	"chat.setup":
 		"The chat uses the official GitHub Copilot component. It needs to be downloaded once (about 110 MB, 200 MB on disk).",
 	"chat.setup.start": "Download and start",
@@ -160,4 +158,13 @@ export const en = {
 	"settings.account.inline":
 		"Used for inline completions. The chat has its own sign-in.",
 	"settings.account.chat": "Used for the chat.",
+
+	"download.connecting": "Connecting…",
+	"download.progress": "{percent}%, {received} / {total} MB, {speed} MB/s",
+	"download.reconnecting":
+		"The network does not respond. Reconnecting (attempt {retry}); {received} MB are kept.",
+	"download.installing": "Checking and unpacking…",
+	"download.hint": "If it is interrupted, it continues where it stopped.",
+	"download.failed":
+		"The download was interrupted ({message}). Check the network and try again; it continues where it stopped.",
 };

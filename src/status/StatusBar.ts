@@ -9,6 +9,7 @@ import type CopilotPlugin from "../main";
 class StatusBar {
 	private el: HTMLElement;
 	private busy = 0;
+	private icon = "";
 
 	constructor(private plugin: CopilotPlugin) {
 		this.el = plugin.addStatusBarItem();
@@ -36,17 +37,23 @@ class StatusBar {
 			: agent.state === "ready"
 				? copilotIcon
 				: copilotDisabledIcon;
+		if (icon !== this.icon) this.showIcon(icon, loading);
+		const label = t(`status.${agent.state}`);
+		this.el.setAttribute(
+			"aria-label",
+			agent.stateMessage ? `${label}\n${agent.stateMessage}` : label,
+		);
+	}
+
+	/** Only called for a new icon, because it restarts the animation. */
+	private showIcon(icon: string, loading: boolean): void {
+		this.icon = icon;
 		const svg = new DOMParser().parseFromString(icon, "image/svg+xml");
 		svg.documentElement.classList.toggle(
 			"copilot-status-bar-loading-item",
 			loading,
 		);
 		this.el.replaceChildren(svg.documentElement);
-		const label = t(`status.${agent.state}`);
-		this.el.setAttribute(
-			"aria-label",
-			agent.stateMessage ? `${label}\n${agent.stateMessage}` : label,
-		);
 	}
 }
 

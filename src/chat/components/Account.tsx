@@ -51,7 +51,7 @@ const SignIn = () => {
 /** Everything that comes before the chat can be used. */
 const Account = () => {
 	const { chat } = usePlugin();
-	const { status, statusMessage } = useChatState();
+	const { status, statusMessage, download } = useChatState();
 	return (
 		<div className="copilot-chat-account">
 			<h4>GitHub Copilot Chat</h4>
@@ -70,7 +70,21 @@ const Account = () => {
 					</button>
 				</>
 			)}
-			{status === "starting" && <p>{t("chat.starting")}</p>}
+			{status === "starting" &&
+				(download ? (
+					<>
+						<p>{t("chat.downloading")}</p>
+						<progress
+							className="copilot-progress"
+							aria-label={t("chat.downloading")}
+							value={download.fraction}
+						/>
+						<p>{download.text}</p>
+						<small>{t("download.hint")}</small>
+					</>
+				) : (
+					<p>{t("chat.starting")}</p>
+				))}
 			{status === "error" && (
 				<button
 					type="button"

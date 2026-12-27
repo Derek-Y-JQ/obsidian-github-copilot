@@ -8,11 +8,13 @@ import {
 	statSync,
 	writeFileSync,
 } from "fs";
+import { writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { gzipSync } from "zlib";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+	Download,
 	installPackage,
 	readTar,
 	removeLegacyFiles,
@@ -48,30 +50,27 @@ const pkg: NativePackage = {
 		"linux-x64": `sha512-${createHash("sha512").update(archive).digest("base64")}`,
 	},
 };
-const bytes = (buffer: Buffer) => new Uint8Array(buffer).buffer;
+const save = (content: Buffer) => (_url: string, path: string) =>
+	writeFile(path, content);
 
 let root: string;
 beforeEach(() => (root = mkdtempSync(join(tmpdir(), "copilot-"))));
 
-const install = (
-	download: (url: string) => Promise<ArrayBuffer>,
-	platform = "linux-x64",
-) => installPackage(pkg, download, undefined, root, platform);
+const install = (download: Download, platform = "linux-x64") =>
+	installPackage(pkg, download, root, platform);
 
 it("installs the files once and removes older versions", async () => {
 	mkdirSync(join(root, "tool-1.0.0-linux-x64"));
 	mkdirSync(join(root, "chat"));
-	const download = vi.fn(async (_url: string) => bytes(archive));
+	const download = vi.fn(save(archive));
 	const [first, second] = await Promise.all([
 		install(download),
 		install(download),
 	]);
 	expect(first).toBe(second);
 	expect(await install(download)).toBe(first);
-	expect(download.mock.calls).toEqual([
-		[
-			"https://registry.npmjs.org/@scope/tool-linux-x64/-/tool-linux-x64-2.0.0.tgz",
-		],
+	expect(download.mock.calls.map(([url]) => url)).toEqual([
+		"https://registry.npmjs.org/@scope/tool-linux-x64/-/tool-linux-x64-2.0.0.tgz",
 	]);
 	expect(readFileSync(first, "utf8")).toBe("program");
 	if (process.platform !== "win32")
@@ -84,19 +83,19 @@ it("installs the files once and removes older versions", async () => {
 });
 
 it("rejects a changed archive and can be tried again", async () => {
-	await expect(install(async () => bytes(gzipSync(tar({}))))).rejects.toThrow(
+	await expect(install(save(gzipSync(tar({}))))).rejects.toThrow(
 		"verification",
 	);
 	await expect(
 		install(() => Promise.reject(new Error("offline"))),
 	).rejects.toThrow("offline");
-	expect(existsSync(await install(async () => bytes(archive)))).toBe(true);
+	expect(existsSync(await install(save(archive)))).toBe(true);
 });
 
 it("names an unsupported platform", async () => {
-	await expect(
-		install(async () => bytes(archive), "sunos-x64"),
-	).rejects.toThrow("sunos-x64");
+	await expect(install(save(archive), "sunos-x64")).rejects.toThrow(
+		"sunos-x64",
+	);
 });
 
 it("notices a truncated archive", () => {

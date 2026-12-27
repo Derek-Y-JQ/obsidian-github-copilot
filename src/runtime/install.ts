@@ -1,13 +1,14 @@
 import { createHash } from "crypto";
 import { existsSync, readdirSync } from "fs";
-import { chmod, mkdir, rename, rm, writeFile } from "fs/promises";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
 import { promisify } from "util";
 import { gunzip } from "zlib";
 import type { NativePackage } from "./packages";
 
-export type Download = (url: string) => Promise<ArrayBuffer>;
+/** Download a URL to a file, continuing a file that is already there. */
+export type Download = (url: string, path: string) => Promise<void>;
 
 /** Per-user folder outside the vault, so that sync services skip it. */
 export function dataFolder(): string {
@@ -66,7 +67,6 @@ const running = new Map<string, Promise<string>>();
 export function installPackage(
 	pkg: NativePackage,
 	download: Download,
-	onDownload: () => void = () => {},
 	root = dataFolder(),
 	platform = currentPlatform(),
 ): Promise<string> {
@@ -78,15 +78,17 @@ export function installPackage(
 	const install = async () => {
 		const integrity = pkg.integrity[platform];
 		if (!integrity) throw new Error(`Unsupported platform: ${platform}`);
-		onDownload();
 		const file = `${id}-${platform}-${pkg.version}.tgz`;
-		const archive = Buffer.from(
-			await download(
-				`https://registry.npmjs.org/${pkg.name}-${platform}/-/${file}`,
-			),
+		const downloaded = `${target}.download`;
+		await mkdir(root, { recursive: true });
+		await download(
+			`https://registry.npmjs.org/${pkg.name}-${platform}/-/${file}`,
+			downloaded,
 		);
+		const archive = await readFile(downloaded);
 		const digest = createHash("sha512").update(archive).digest("base64");
 		if (`sha512-${digest}` !== integrity) {
+			await rm(downloaded, { force: true });
 			throw new Error(`${file} failed verification`);
 		}
 		const files = readTar(
@@ -103,6 +105,7 @@ export function installPackage(
 		await chmod(join(partial, pkg.executable(platform)), 0o755);
 		await rm(target, { recursive: true, force: true });
 		await rename(partial, target);
+		await rm(downloaded, { force: true });
 		await removeOldVersions(root, id, pkg.version);
 		return executable;
 	};

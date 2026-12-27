@@ -55,6 +55,11 @@
 	font-family: var(--font-monospace);
 }
 
+.copilot-progress {
+	width: 100%;
+	max-width: 280px;
+}
+
 /* Chat */
 
 .workspace-leaf-content .copilot-chat {

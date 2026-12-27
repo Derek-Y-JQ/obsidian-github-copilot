@@ -6,7 +6,7 @@ import Vault from "../helpers/Vault";
 import { resolveSystemProxy, toPacResult } from "../helpers/proxy";
 import { t } from "../i18n";
 import type CopilotPlugin from "../main";
-import { installWithNotice } from "../runtime/download";
+import { InstallStatus, installWithNotice } from "../runtime/download";
 import { dataFolder, isInstalled } from "../runtime/install";
 import { CHAT_RUNTIME } from "../runtime/packages";
 import { ChatModel, CopilotChatClient } from "./CopilotChatClient";
@@ -38,6 +38,8 @@ export interface ChatState {
 		| "error";
 	/** Explains the "signedOut" and "error" states. */
 	statusMessage: string;
+	/** Progress while the runtime is downloaded. */
+	download: InstallStatus | null;
 	signInStep: SignInStep;
 	models: ChatModel[];
 	conversations: Conversation[];
@@ -65,6 +67,7 @@ class ChatStore {
 		this.state = {
 			status: isInstalled(CHAT_RUNTIME) ? "starting" : "setup",
 			statusMessage: "",
+			download: null,
 			signInStep: { kind: "waiting" },
 			models: [],
 			conversations: [],
@@ -128,6 +131,7 @@ class ChatStore {
 			const executable = await installWithNotice(
 				CHAT_RUNTIME,
 				t("chat.downloading"),
+				(download) => this.set({ download }),
 			);
 			if (this.client || config !== this.activeConfig) return;
 			const { settings, manifest } = this.plugin;

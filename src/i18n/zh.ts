@@ -8,8 +8,7 @@ export const zh: Record<keyof typeof en, string> = {
 	"agent.signedOut": "已退出 GitHub Copilot。",
 	"agent.notAuthorized": "这个 GitHub 账号没有 Copilot 权限。",
 	"agent.serverMissing": "找不到语言服务器：{path}",
-	"agent.downloading":
-		"正在下载 Copilot 语言服务器（约 140 MB），每个版本只需下载一次。",
+	"agent.downloading": "正在下载 Copilot 补全组件",
 	"agent.exited": "Copilot 语言服务器已停止，点击状态栏图标可重新启动。",
 
 	"auth.title": "登录 GitHub Copilot",
@@ -92,8 +91,7 @@ export const zh: Record<keyof typeof en, string> = {
 	"chatHotkey.focusModelSelector": "选择模型",
 
 	"chat.notRunning": "聊天没有运行，请先打开聊天。",
-	"chat.downloading":
-		"正在下载 Copilot 聊天组件（约 110 MB），每个版本只需下载一次。",
+	"chat.downloading": "正在下载 Copilot 聊天组件",
 	"chat.setup":
 		"聊天使用 GitHub Copilot 官方组件，首次使用需要下载一次（约 110 MB，安装后占用约 200 MB）。",
 	"chat.setup.start": "下载并启动",
@@ -149,4 +147,13 @@ export const zh: Record<keyof typeof en, string> = {
 	"command.chatSelection": "就选中内容向 Copilot 提问",
 	"settings.account.inline": "用于行内补全。聊天需要单独登录。",
 	"settings.account.chat": "用于聊天。",
+
+	"download.connecting": "正在连接…",
+	"download.progress": "{percent}%，{received} / {total} MB，{speed} MB/s",
+	"download.reconnecting":
+		"网络没有响应，正在重新连接（第 {retry} 次），已下载的 {received} MB 会保留。",
+	"download.installing": "下载完成，正在校验并解压…",
+	"download.hint": "中断后会从已下载的位置继续。",
+	"download.failed":
+		"下载中断（{message}）。请检查网络后重试，会从已下载的位置继续。",
 };
