@@ -23,8 +23,14 @@ const context = await esbuild.context({
 		"process.env.NODE_ENV": prod ? '"production"' : '"development"',
 		"import.meta.url": '"file:///C:/obsidian-github-copilot.js"',
 	},
-	// Only for running Copilot inside the Obsidian process, which is not used.
-	alias: { koffi: "./src/runtime/koffi.ts" },
+	alias: {
+		// Only for running Copilot inside the Obsidian process, which is not
+		// used.
+		koffi: "./src/runtime/koffi.ts",
+		// The original can crash the window of Obsidian.
+		"node:async_hooks": "./src/runtime/asyncHooks.ts",
+		async_hooks: "./src/runtime/asyncHooks.ts",
+	},
 	external: [
 		"obsidian",
 		"electron",
